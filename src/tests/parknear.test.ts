@@ -2,15 +2,20 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { SEED_PARKING_SPOTS } from '../data/seedSpots';
 import {
   addParkingSpot,
+  buildCsv,
   deleteParkingSpot,
   getCurrentUser,
   getUserCallHistory,
+  loadAllCallLogs,
+  loadAllUsers,
   loadLocalSpots,
   loginUser,
   logPortalCall,
   logoutUser,
   registerUser,
+  unlockAdminWithPasscode,
   updateParkingSpot,
+  updateUserRole,
 } from '../services/storage';
 import {
   calculateDistanceKm,
@@ -75,7 +80,6 @@ describe('Phone masking & direct calling helpers', () => {
 
 describe('Geospatial distance & area search', () => {
   it('computes accurate Haversine distance and formats meters/km', () => {
-    // Connaught Place to Sector 18 Noida (~12.5 km)
     const km = calculateDistanceKm(
       { lat: 28.6328, lng: 77.2197 },
       { lat: 28.5706, lng: 77.3261 }
@@ -123,22 +127,30 @@ describe('Geospatial distance & area search', () => {
   });
 });
 
-describe('Registration, listing creation & call logging flow', () => {
-  it('registers a user, authenticates them, and rejects duplicate emails', async () => {
-    const user = await registerUser({
+describe('Registration, listing creation, call logging & admin controls', () => {
+  it('registers first user as admin, subsequent users as standard user, and rejects duplicates', async () => {
+    const first = await registerUser({
       name: 'Shalini Sharma',
       email: 'shalini@example.com',
       phone: '+91 98100 11223',
       password: 'password123',
     });
-
-    expect(getCurrentUser()?.id).toBe(user.id);
+    expect(first.role).toBe('admin');
+    expect(getCurrentUser()?.id).toBe(first.id);
 
     logoutUser();
     expect(getCurrentUser()).toBeNull();
 
+    const second = await registerUser({
+      name: 'Ravi Kumar',
+      email: 'ravi@example.com',
+      phone: '+91 98100 44556',
+      password: 'password123',
+    });
+    expect(second.role).toBe('user');
+
     const signedIn = await loginUser('shalini@example.com', 'password123');
-    expect(signedIn.id).toBe(user.id);
+    expect(signedIn.id).toBe(first.id);
 
     await expect(
       registerUser({
@@ -188,12 +200,79 @@ describe('Registration, listing creation & call logging flow', () => {
     });
     expect(toggled.isAvailable).toBe(false);
 
-    logPortalCall(owner.id, created, '₹60/hr');
+    logPortalCall(owner, created, '₹60/hr');
     const history = getUserCallHistory(owner.id);
     expect(history.length).toBe(1);
     expect(history[0].contactPhone).toBe('+91 99999 88888');
+    expect(history[0].callerName).toBe('Owner Test');
 
     await deleteParkingSpot(created.id, owner.id);
     expect(loadLocalSpots().some((s) => s.id === created.id)).toBe(false);
+  });
+
+  it('supports admin user directory, role updates, passcode unlock, spot moderation & CSV export', async () => {
+    const admin = await registerUser({
+      name: 'Portal Admin',
+      email: 'admin@example.com',
+      phone: '+91 98000 11111',
+      password: 'password123',
+    });
+    const member = await registerUser({
+      name: 'Regular Member',
+      email: 'member@example.com',
+      phone: '+91 98000 22222',
+      password: 'password123',
+    });
+
+    const spot = await addParkingSpot({
+      ownerId: member.id,
+      ownerName: member.name,
+      contactPhone: member.phone,
+      title: 'Member Parking Spot',
+      area: 'Saket',
+      city: 'New Delhi',
+      address: 'Select Citywalk Lane, Saket',
+      lat: 28.5286,
+      lng: 77.2193,
+      price: 50,
+      currency: '₹',
+      pricingUnit: 'hour',
+      vehicleTypes: ['car'],
+      totalSlots: 1,
+      availableSlots: 1,
+      isAvailable: true,
+      openHours: '24/7 Access',
+      amenities: ['covered'],
+    });
+
+    logPortalCall(admin, spot, '₹50/hr');
+
+    const { users } = await loadAllUsers();
+    expect(users.length).toBe(2);
+    expect((users[0] as unknown as Record<string, unknown>).passwordHash).toBeUndefined();
+
+    const { calls } = await loadAllCallLogs();
+    expect(calls.length).toBe(1);
+    expect(calls[0].callerName).toBe('Portal Admin');
+
+    // Admin can moderate another user's spot
+    await updateParkingSpot(
+      spot.id,
+      admin.id,
+      { isAvailable: false, availableSlots: 0 },
+      { isAdmin: true }
+    );
+    expect(loadLocalSpots().find((s) => s.id === spot.id)?.isAvailable).toBe(false);
+
+    // Passcode unlock & role updates
+    await expect(unlockAdminWithPasscode(member.id, 'wrong')).rejects.toThrow(/invalid/i);
+    const unlocked = await unlockAdminWithPasscode(member.id, 'admin123');
+    expect(unlocked.role).toBe('admin');
+    const demoted = await updateUserRole(member.id, 'user');
+    expect(demoted.role).toBe('user');
+
+    // CSV export
+    const csv = buildCsv(['Name', 'Note'], [['Shalini', 'Area, "Delhi"']]);
+    expect(csv).toBe('Name,Note\nShalini,"Area, ""Delhi"""');
   });
 });

@@ -3,6 +3,7 @@ import {
   LogOut,
   MapPin,
   PlusCircle,
+  Shield,
   ShieldCheck,
   User as UserIcon,
 } from 'lucide-react';
@@ -15,6 +16,7 @@ interface NavbarProps {
   onOpenAddSpot: () => void;
   onOpenAuth: (mode: 'login' | 'register') => void;
   onOpenAccount: (tab?: 'listings' | 'calls' | 'saved' | 'cloud') => void;
+  onOpenAdmin: () => void;
   onLogout: () => void;
 }
 
@@ -25,6 +27,7 @@ export function Navbar({
   onOpenAddSpot,
   onOpenAuth,
   onOpenAccount,
+  onOpenAdmin,
   onLogout,
 }: NavbarProps) {
   return (
@@ -72,6 +75,16 @@ export function Navbar({
 
           {user ? (
             <div className="flex items-center gap-1.5 sm:gap-2">
+              {user.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 cursor-pointer"
+                >
+                  <Shield className="h-3.5 w-3.5 text-blue-400" />
+                  <span className="hidden sm:inline">Admin</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onOpenAccount('listings')}

@@ -7,11 +7,16 @@ import {
   PhoneCall,
   PlusCircle,
   Power,
+  Shield,
   Trash2,
   X,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { getCloudConfig, saveCloudConfig } from '../services/storage';
+import {
+  getCloudConfig,
+  saveCloudConfig,
+  unlockAdminWithPasscode,
+} from '../services/storage';
 import type { CallRecord, CloudConfig, ParkingSpot, PublicUser } from '../types';
 import { formatPriceLabel, toTelHref } from '../utils/geo';
 
@@ -29,6 +34,8 @@ interface AccountModalProps {
   onSelectSpotOnMap: (spot: ParkingSpot) => void;
   onCallSpot: (spot: ParkingSpot) => void;
   onCloudConfigUpdated: () => Promise<void>;
+  onOpenAdmin: () => void;
+  onUserUpdated: (user: PublicUser) => void;
 }
 
 export function AccountModal({
@@ -45,12 +52,16 @@ export function AccountModal({
   onSelectSpotOnMap,
   onCallSpot,
   onCloudConfigUpdated,
+  onOpenAdmin,
+  onUserUpdated,
 }: AccountModalProps) {
   const [tab, setTab] = useState<'listings' | 'calls' | 'saved' | 'cloud'>(
     initialTab
   );
   const [cloud, setCloud] = useState<CloudConfig>(() => getCloudConfig());
   const [cloudSavedMsg, setCloudSavedMsg] = useState(false);
+  const [passcode, setPasscode] = useState('');
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
 
   const myListings = allSpots.filter((s) => s.ownerId === user.id);
   const savedSpots = allSpots.filter((s) => savedSpotIds.includes(s.id));
@@ -61,6 +72,21 @@ export function AccountModal({
     setCloudSavedMsg(true);
     await onCloudConfigUpdated();
     setTimeout(() => setCloudSavedMsg(false), 2500);
+  };
+
+  const handleUnlockAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    setPasscodeError(null);
+    try {
+      const promoted = await unlockAdminWithPasscode(user.id, passcode);
+      onUserUpdated(promoted);
+      onClose();
+      onOpenAdmin();
+    } catch (err) {
+      setPasscodeError(
+        err instanceof Error ? err.message : 'Invalid admin passcode.'
+      );
+    }
   };
 
   return (
@@ -327,7 +353,8 @@ export function AccountModal({
           )}
 
           {tab === 'cloud' && (
-            <form onSubmit={handleSaveCloud} className="space-y-3.5">
+            <div>
+              <form onSubmit={handleSaveCloud} className="space-y-3.5">
               <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900">
                 <div className="flex items-center gap-1.5 font-bold">
                   <Cloud className="h-4 w-4 text-blue-600" />
@@ -401,7 +428,73 @@ export function AccountModal({
                   Save &amp; Sync Now
                 </button>
               </div>
-            </form>
+              </form>
+
+              <div className="mt-5 border-t border-slate-200 pt-4">
+                {user.role === 'admin' ? (
+                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="flex items-center gap-2.5">
+                      <Shield className="h-5 w-5 text-blue-600" />
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">
+                          Admin Dashboard Access Active
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          View all registered users, moderate listings, inspect call logs &amp; test PostgreSQL tables.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAdmin();
+                      }}
+                      className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                    >
+                      Open Admin
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleUnlockAdmin}
+                    className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5"
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                      <Shield className="h-4 w-4 text-slate-600" />
+                      Unlock Admin Dashboard
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Enter the portal admin passcode (default:{' '}
+                      <code className="rounded bg-slate-200 px-1 font-mono">
+                        admin123
+                      </code>
+                      ) to inspect registered users and manage the database.
+                    </p>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={passcode}
+                        onChange={(e) => setPasscode(e.target.value)}
+                        placeholder="Admin passcode"
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                      >
+                        Unlock
+                      </button>
+                    </div>
+                    {passcodeError && (
+                      <p className="text-[11px] font-semibold text-rose-600">
+                        {passcodeError}
+                      </p>
+                    )}
+                  </form>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>

@@ -13,6 +13,7 @@ import {
   AddParkingModal,
   type SpotFormValues,
 } from './components/AddParkingModal';
+import { AdminModal } from './components/AdminModal';
 import { AuthModal } from './components/AuthModal';
 import { CallModal } from './components/CallModal';
 import { Navbar } from './components/Navbar';
@@ -105,6 +106,7 @@ export function App() {
     open: boolean;
     tab: 'listings' | 'calls' | 'saved' | 'cloud';
   }>({ open: false, tab: 'listings' });
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
 
   const [savedSpotIds, setSavedSpotIds] = useState<string[]>([]);
   const [callHistory, setCallHistory] = useState<CallRecord[]>([]);
@@ -281,7 +283,7 @@ export function App() {
       spot.currency,
       spot.pricingUnit
     );
-    logPortalCall(user.id, spot, priceLabel);
+    logPortalCall(user, spot, priceLabel);
     setCallHistory(getUserCallHistory(user.id));
   };
 
@@ -321,6 +323,7 @@ export function App() {
     logoutUser();
     setUser(null);
     setCallingSpot(null);
+    setAdminModalOpen(false);
     setAccountModal((prev) => ({ ...prev, open: false }));
     showToast('Signed out. Owner contact numbers are now hidden.');
   };
@@ -374,6 +377,36 @@ export function App() {
     showToast('Parking listing deleted.');
   };
 
+  const handleAdminToggleSpot = async (spot: ParkingSpot) => {
+    if (!user || user.role !== 'admin') return;
+    const nextAvailable = !spot.isAvailable;
+    const updated = await updateParkingSpot(
+      spot.id,
+      user.id,
+      {
+        isAvailable: nextAvailable,
+        availableSlots: nextAvailable
+          ? Math.max(1, spot.availableSlots || spot.totalSlots)
+          : 0,
+      },
+      { isAdmin: true }
+    );
+    setSpots((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    showToast(
+      nextAvailable
+        ? 'Admin: Marked spot Available'
+        : 'Admin: Marked spot Full'
+    );
+  };
+
+  const handleAdminDeleteSpot = async (spotId: string) => {
+    if (!user || user.role !== 'admin') return;
+    await deleteParkingSpot(spotId, user.id, { isAdmin: true });
+    setSpots((prev) => prev.filter((s) => s.id !== spotId));
+    if (selectedSpotId === spotId) setSelectedSpotId(null);
+    showToast('Admin: Deleted parking listing.');
+  };
+
   const nearestDistanceKm =
     filteredSpots.length > 0 && filteredSpots[0].distanceKm !== null
       ? filteredSpots[0].distanceKm
@@ -393,6 +426,7 @@ export function App() {
         onOpenAccount={(tab = 'listings') =>
           setAccountModal({ open: true, tab })
         }
+        onOpenAdmin={() => setAdminModalOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -629,6 +663,22 @@ export function App() {
           onSelectSpotOnMap={(spot) => handleSelectSpot(spot.id)}
           onCallSpot={handleCallSpot}
           onCloudConfigUpdated={refreshSpots}
+          onOpenAdmin={() => setAdminModalOpen(true)}
+          onUserUpdated={(updated) => setUser(updated)}
+        />
+      )}
+
+      {adminModalOpen && user && user.role === 'admin' && (
+        <AdminModal
+          currentUser={user}
+          allSpots={spots}
+          cloudConnected={cloudConnected}
+          onClose={() => setAdminModalOpen(false)}
+          onAdminToggleSpot={handleAdminToggleSpot}
+          onAdminDeleteSpot={handleAdminDeleteSpot}
+          onSelectSpotOnMap={(spot) => handleSelectSpot(spot.id)}
+          onCloudConfigUpdated={refreshSpots}
+          onCurrentUserUpdated={(updated) => setUser(updated)}
         />
       )}
 

@@ -4,6 +4,8 @@ export type PricingUnit = 'hour' | 'day' | 'month';
 
 export type CurrencySymbol = '₹' | '$' | '€' | '£';
 
+export type UserRole = 'user' | 'admin';
+
 export type Amenity =
   | 'covered'
   | 'cctv'
@@ -23,6 +25,7 @@ export interface User {
   email: string;
   phone: string;
   passwordHash: string;
+  role: UserRole;
   createdAt: string;
 }
 
@@ -31,6 +34,7 @@ export interface PublicUser {
   name: string;
   email: string;
   phone: string;
+  role: UserRole;
   createdAt: string;
 }
 
@@ -63,6 +67,8 @@ export interface ParkingSpot {
 export interface CallRecord {
   id: string;
   userId: string;
+  callerName: string;
+  callerPhone: string;
   spotId: string;
   spotTitle: string;
   spotArea: string;
@@ -87,4 +93,14 @@ export interface CloudConfig {
   enabled: boolean;
   supabaseUrl: string;
   supabaseAnonKey: string;
+}
+
+export interface CloudHealthReport {
+  connected: boolean;
+  tables: {
+    app_users: boolean;
+    parking_spots: boolean;
+    call_logs: boolean;
+  };
+  message: string;
 }
